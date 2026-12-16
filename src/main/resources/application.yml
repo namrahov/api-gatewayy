@@ -30,8 +30,33 @@ spring:
               uri: ${TWITTER_URI:http://localhost:8080}
               predicates:
                 - Path=/api/users/**,/api/posts/**,/api/timeline
+              # Per-attempt limits. Without response-timeout the gateway would wait for twitter forever.
+              metadata:
+                connect-timeout: 500        # ms
+                response-timeout: 3000      # ms
               filters:
                 - StripPrefix=1
+                # Retry only where a retry cannot do harm and has a real chance to succeed (Q5):
+                # - GET only: POST /posts is never retried here; the client retries it with an Idempotency-Key and
+                #   twitter turns the repeat into a replay (Q6).
+                # - Only "the request never reached twitter" errors: refused/failed connection, or the connection
+                #   closed before any response. NOT timeouts and NOT 5xx: a slow or overloaded twitter (its 503 means
+                #   "bulkhead full") gets no extra load - that is exactly how a retry storm starts.
+                # - At most 2 retries, exponential backoff with jitter, and an overall deadline for all attempts.
+                - name: Retry
+                  args:
+                    retries: 2
+                    methods: GET
+                    series: ""
+                    exceptions: java.net.ConnectException, reactor.netty.http.client.PrematureCloseException
+                    backoff:
+                      firstBackoff: 50ms
+                      maxBackoff: 400ms
+                      factor: 2
+                      basedOnPreviousValue: false
+                    jitter:
+                      randomFactor: 0.5
+                    timeout: 1s
 
 gateway:
   revocation:
