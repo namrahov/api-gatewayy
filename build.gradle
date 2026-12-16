@@ -28,6 +28,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     // JWT verification with cached JWKS public keys (Q2).
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    // Shared revocation state for all gateway instances (Q3); reactive client, never blocks the event loop (Q8).
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

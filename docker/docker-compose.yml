@@ -1,4 +1,4 @@
-# Local infrastructure for api-gw: Keycloak (identity provider that issues JWTs).
+# Local infrastructure for api-gw: Keycloak (identity provider that issues JWTs) + Redis (token revocation store).
 # Usage: see README.md ("Local setup")
 name: api-gw
 
@@ -20,3 +20,25 @@ services:
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
     restart: unless-stopped
+
+  redis:
+    image: redis:7.4.2
+    container_name: api-gw-redis
+    # Host port 6381: twitter's Redis already uses 6380.
+    ports:
+      - "6381:6379"
+    # Not twitter's Redis on purpose: that one is a cache with allkeys-lru, so under memory pressure it would
+    # silently evict revocation entries and revoked tokens would work again. Here: noeviction (a full Redis
+    # rejects writes - loud, not silent) and AOF, so revocations survive a restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  redis-data:
