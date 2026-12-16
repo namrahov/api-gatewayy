@@ -1,0 +1,22 @@
+# Local infrastructure for api-gw: Keycloak (identity provider that issues JWTs).
+# Usage: see README.md ("Local setup")
+name: api-gw
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    container_name: api-gw-keycloak
+    # start-dev: in-memory H2 + HTTP, learning only. --import-realm loads ./keycloak/*.json on startup
+    # (only if the realm does not exist yet).
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - "8180:8080"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in docker/.env}
+      # Fixed public URL: the "iss" claim is always http://localhost:8180/realms/twitter, whoever calls Keycloak.
+      # The gateway checks iss, so it must not change with the caller's host name.
+      KC_HOSTNAME: http://localhost:8180
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    restart: unless-stopped

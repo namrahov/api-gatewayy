@@ -26,6 +26,8 @@ dependencies {
     // Reactive gateway (Netty + WebFlux): non-blocking event loop, as in the design reference (Q8).
     implementation 'org.springframework.cloud:spring-cloud-starter-gateway-server-webflux'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // JWT verification with cached JWKS public keys (Q2).
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
