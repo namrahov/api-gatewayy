@@ -12,6 +12,7 @@ Design reference: `docs/reference/` (10/30 — Design API Gateway, 22 questions)
 | Q4 | Redis down: fail open by default, fail closed (503) for `fail-closed-paths` (`/api/admin/**`) | `TokenRevocationWebFilter`, `application.yml` |
 | Q5 | Safe retries: GET only, only connection failures (not timeouts, not 5xx), 2 retries, exponential backoff + jitter, overall deadline; per-attempt connect/response timeouts | `application.yml` (twitter route) |
 | Q6 | No duplicate tweets on retry: `Idempotency-Key` is handled by twitter (TWITTER-23), the gateway only forwards the header | twitter `PostService#create` |
+| Q9 | Safe access log: one metadata line per request (method, path, status, ms, size, user, client); no body, no headers, no query string; also logs 401/403 from security and 499 on client cancel; health probes skipped | `logging/AccessLogWebFilter` |
 | Q19 | Client `X-User-*` headers are stripped; `X-User-Id` is set only from the verified `user_id` claim | `UserIdentityHeaderFilter` |
 
 ## Request flow
@@ -75,3 +76,11 @@ Redis stopped (`docker stop api-gw-redis`): `/api/timeline` still works (fail op
   Same key with different content -> 422.
 - Not built in: a retry budget (retries as a share of all traffic). Limited attempts + no retry on timeouts keep
   the multiplication small; the circuit breaker (Q17) will stop calls to a backend that keeps failing.
+
+## Access log (Q9)
+```
+INFO access : method=POST path=/api/posts status=201 ms=14 reqBytes=31 user=7123 client=127.0.0.1
+INFO access : method=GET path=/api/timeline status=401 ms=1 reqBytes=- user=- client=127.0.0.1
+```
+The body is never read (it would buffer large uploads in memory, and a stream read here is gone for twitter).
+Authorization/Cookie headers and the query string are never written. Logger name `access`.
