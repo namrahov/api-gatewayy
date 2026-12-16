@@ -12,6 +12,13 @@ spring:
           issuer-uri: ${JWT_ISSUER_URI:http://localhost:8180/realms/twitter}
           # The token must be issued for this gateway ("aud" contains api-gw).
           audiences: ${JWT_AUDIENCE:api-gw}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6381}
+      # Every request does one Redis lookup; a slow or dead Redis must not make requests wait seconds.
+      timeout: 100ms
+      connect-timeout: 200ms
   cloud:
     gateway:
       server:
@@ -25,6 +32,18 @@ spring:
                 - Path=/api/users/**,/api/posts/**,/api/timeline
               filters:
                 - StripPrefix=1
+
+gateway:
+  revocation:
+    # Upper bound for one revocation lookup (Redis round trip), on top of the client timeout above.
+    redis-timeout: 100ms
+    # Must be >= the longest access-token lifetime Keycloak issues (realm: 5 min). "Log out everywhere" keeps its
+    # marker this long; a shorter value would let older tokens of that user work again once the marker expires.
+    max-token-lifetime: ${MAX_TOKEN_LIFETIME:15m}
+    # When Redis cannot be asked: these paths are rejected with 503 (fail closed, Q4), all others are let through
+    # (fail open: a revoked token may work for at most its remaining lifetime, but the API stays available).
+    fail-closed-paths:
+      - /api/admin/**
 
 server:
   # twitter runs on 8080; the gateway is the entry point on 8000.

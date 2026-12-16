@@ -102,5 +102,13 @@
         }
       }
     ]
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "ADMIN",
+        "description": "Gateway administrator: may revoke other users' tokens"
+      }
+    ]
   }
 }
