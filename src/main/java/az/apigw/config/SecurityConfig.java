@@ -13,6 +13,7 @@ import org.springframework.security.web.server.context.NoOpServerSecurityContext
 import az.apigw.revocation.RevocationProperties;
 import az.apigw.revocation.TokenRevocationService;
 import az.apigw.revocation.TokenRevocationWebFilter;
+import az.apigw.security.AuthenticatedUserAttributeWebFilter;
 import az.apigw.security.KeycloakRealmRoleConverter;
 
 @Configuration
@@ -39,6 +40,8 @@ public class SecurityConfig {
                         .anyExchange().denyAll())
                 // Verifies signature, exp, iss and aud of the Bearer token; failure -> 401.
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(keycloakRoles())))
+                // Who made the request, for the access log (which runs outside this chain).
+                .addFilterAfter(new AuthenticatedUserAttributeWebFilter(), SecurityWebFiltersOrder.AUTHENTICATION)
                 // A token that passed the checks above may still have been revoked (logout, blocked user).
                 .addFilterAfter(new TokenRevocationWebFilter(revocations, revocationProperties),
                         SecurityWebFiltersOrder.AUTHENTICATION)
