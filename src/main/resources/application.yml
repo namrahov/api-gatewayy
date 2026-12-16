@@ -1,6 +1,17 @@
 spring:
   application:
     name: api-gw
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keys are downloaded from here once and cached in memory; a token signed with an unknown key id
+          # triggers one re-download, and if the key is still unknown the request gets 401 (fail closed).
+          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8180/realms/twitter/protocol/openid-connect/certs}
+          # Set together with jwk-set-uri: no call to Keycloak at startup, but "iss" is still validated.
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8180/realms/twitter}
+          # The token must be issued for this gateway ("aud" contains api-gw).
+          audiences: ${JWT_AUDIENCE:api-gw}
   cloud:
     gateway:
       server:
