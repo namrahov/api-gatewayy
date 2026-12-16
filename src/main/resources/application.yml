@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: api-gw
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            # Public twitter API: client calls /api/..., gateway strips "/api" and forwards to the twitter app.
+            # /admin/** of twitter is deliberately NOT routed - it must not be reachable from outside.
+            - id: twitter
+              uri: ${TWITTER_URI:http://localhost:8080}
+              predicates:
+                - Path=/api/users/**,/api/posts/**,/api/timeline
+              filters:
+                - StripPrefix=1
+
+server:
+  # twitter runs on 8080; the gateway is the entry point on 8000.
+  port: ${SERVER_PORT:8000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # "gateway" lets you inspect loaded routes: GET /actuator/gateway/routes (local learning only).
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: never
