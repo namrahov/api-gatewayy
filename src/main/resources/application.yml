@@ -24,10 +24,33 @@ spring:
       server:
         webflux:
           routes:
+            # Writes get their own route only to get their own, stricter rate limit: creating a tweet costs far more
+            # (DB write, outbox, fan-out to followers) than reading. Matched first (lower order).
+            - id: twitter-write
+              uri: ${TWITTER_URI:http://localhost:8080}
+              order: 0
+              predicates:
+                - Path=/api/posts
+                - Method=POST
+              metadata:
+                connect-timeout: 500        # ms
+                response-timeout: 3000      # ms
+              filters:
+                - StripPrefix=1
+                # Token bucket in Redis (Lua, atomic), shared by all gateway instances (Q15).
+                # 1 token/s refill, bucket of 5: a short burst of 5 tweets, then 1 per second. Exhausted -> 429.
+                # No Retry filter: POST is never retried by the gateway (Q5/Q6).
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@userKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${RATE_LIMIT_WRITE_PER_SECOND:1}
+                    redis-rate-limiter.burstCapacity: ${RATE_LIMIT_WRITE_BURST:5}
+                    redis-rate-limiter.requestedTokens: 1
             # Public twitter API: client calls /api/..., gateway strips "/api" and forwards to the twitter app.
             # /admin/** of twitter is deliberately NOT routed - it must not be reachable from outside.
             - id: twitter
               uri: ${TWITTER_URI:http://localhost:8080}
+              order: 1
               predicates:
                 - Path=/api/users/**,/api/posts/**,/api/timeline
               # Per-attempt limits. Without response-timeout the gateway would wait for twitter forever.
@@ -36,6 +59,13 @@ spring:
                 response-timeout: 3000      # ms
               filters:
                 - StripPrefix=1
+                # Before Retry on purpose: a retried attempt is not counted as a second request.
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@userKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${RATE_LIMIT_READ_PER_SECOND:10}
+                    redis-rate-limiter.burstCapacity: ${RATE_LIMIT_READ_BURST:20}
+                    redis-rate-limiter.requestedTokens: 1
                 # Retry only where a retry cannot do harm and has a real chance to succeed (Q5):
                 # - GET only: POST /posts is never retried here; the client retries it with an Idempotency-Key and
                 #   twitter turns the repeat into a replay (Q6).

@@ -13,6 +13,7 @@ Design reference: `docs/reference/` (10/30 — Design API Gateway, 22 questions)
 | Q5 | Safe retries: GET only, only connection failures (not timeouts, not 5xx), 2 retries, exponential backoff + jitter, overall deadline; per-attempt connect/response timeouts | `application.yml` (twitter route) |
 | Q6 | No duplicate tweets on retry: `Idempotency-Key` is handled by twitter (TWITTER-23), the gateway only forwards the header | twitter `PostService#create` |
 | Q9 | Safe access log: one metadata line per request (method, path, status, ms, size, user, client); no body, no headers, no query string; also logs 401/403 from security and 499 on client cancel; health probes skipped | `logging/AccessLogWebFilter` |
+| Q15 | Distributed rate limit: token bucket in Redis shared by all instances, per user (`user_id` from the JWT, IP if anonymous) and per route; reads 10/s (burst 20), `POST /api/posts` 1/s (burst 5); 429 when exhausted | `application.yml`, `ratelimit/UserKeyResolver` |
 | Q19 | Client `X-User-*` headers are stripped; `X-User-Id` is set only from the verified `user_id` claim | `UserIdentityHeaderFilter` |
 
 ## Request flow
@@ -84,3 +85,18 @@ INFO access : method=GET path=/api/timeline status=401 ms=1 reqBytes=- user=- cl
 ```
 The body is never read (it would buffer large uploads in memory, and a stream read here is gone for twitter).
 Authorization/Cookie headers and the query string are never written. Logger name `access`.
+
+## Rate limiting (Q15)
+- One token bucket per user and route, stored in Redis and updated atomically by a Lua script, so 50 gateway
+  instances enforce one shared limit (separate in-memory counters would allow 50x the limit).
+- Every response carries `X-RateLimit-Remaining`, `X-RateLimit-Replenish-Rate`, `X-RateLimit-Burst-Capacity`.
+  Over the limit: `429 Too Many Requests`.
+- Try it (PowerShell): 
+  ```
+  1..8 | % { (Invoke-WebRequest -Method Post http://localhost:8000/api/posts -SkipHttpErrorCheck `
+      -Headers @{Authorization="Bearer $token"; "Idempotency-Key"=[guid]::NewGuid()} `
+      -ContentType application/json -Body '{"content":"hi"}').StatusCode }
+  ```
+  -> five `201`, then `429`.
+- Redis down: requests are let through (fail open) - a rate limiter must not take the whole API down.
+- Look into Redis: `docker exec -it api-gw-redis redis-cli --scan --pattern 'request_rate_limiter*'`.
